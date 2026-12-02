@@ -156,7 +156,8 @@ IntersectionBoard <- function(
         ## filter with active filter
         sel.probes <- rownames(fc0) ## default to all probes
         if (input$filter == "<custom>") {
-          genes <- strsplit(input_customlist(), split = "[, ;]")[[1]]
+          genes <- strsplit(input_customlist(), split = "[,;[:space:]]+")[[1]]
+          genes <- genes[genes != ""] ## "" would match every empty annotation cell
           if (length(genes) > 0) {
             sel.probes <- playbase::filterProbes(pgx$genes, genes)
           }
