@@ -210,16 +210,18 @@ intersection_scatterplot_pairs_server <- function(id,
           borderwidth = 0.6
         )
 
+        ## plotly drops NA points from x/y but not from marker arrays: drop them here
+        ok <- complete.cases(df[, 1:2])
         p <- plotly::plot_ly(
-          data = df[, 1:2], x = df[, 1], y = df[, 2],
+          data = df[ok, 1:2], x = df[ok, 1], y = df[ok, 2],
           type = "scattergl", mode = "markers",
-          source = "splom", key = rownames(df),
-          text = tt,
+          source = "splom", key = rownames(df)[ok],
+          text = tt[ok],
           hovertemplate = paste0("<br>%{text}<br>x: %{x}<br>y: %{y}<extra></extra>"),
           marker = list(
-            color = df.color1,
+            color = df.color1[ok],
             size = 8,
-            opacity = opacity,
+            opacity = opacity[ok],
             line = list(
               width = 0.3,
               color = "rgb(0,0,0)"
@@ -330,15 +332,17 @@ intersection_scatterplot_pairs_server <- function(id,
             yanchor = "top"
           )
 
+          ## plotly drops NA points from x/y but not from marker arrays: drop them here
+          ok <- complete.cases(df1)
           p <- plotly::plot_ly(
-            data = df1, x = df1[, c1], y = df1[, c2],
+            data = df1[ok, ], x = df1[ok, c1], y = df1[ok, c2],
             type = "scattergl", mode = "markers",
-            key = rownames(df1),
+            key = rownames(df1)[ok],
             marker = list(
-              color = df.color1, size = 8 * scale_factor, opacity = opacity,
+              color = df.color1[ok], size = 8 * scale_factor, opacity = opacity[ok],
               line = list(width = 0.3, color = "rgb(0,0,0)")
             ),
-            text = hovertext, hoverinfo = "text",
+            text = hovertext[ok], hoverinfo = "text",
             hovertemplate = "%{text}<extra></extra>"
           )
           if (input$annotate) {
