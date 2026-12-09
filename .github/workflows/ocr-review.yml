@@ -1,0 +1,45 @@
+name: OCR PR review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'PR number to review'
+        required: true
+      base_ref:
+        description: 'Base ref'
+        required: false
+        default: main
+      head_sha:
+        description: 'Head commit SHA (manual runs only)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  ocr-review:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.user.login == 'BigomicsYoda' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, ginza]
+    steps:
+      - uses: alibaba/open-code-review@v1.14.9
+        with:
+          pr_number: ${{ inputs.pr_number || '' }}
+          base_ref: ${{ inputs.base_ref || '' }}
+          head_sha: ${{ inputs.head_sha || '' }}
+          llm_url: http://akihabara:11435/v1
+          llm_auth_token: '1234'
+          llm_model: qwen4
+          llm_use_anthropic: 'false'
+          llm_extra_body: '{}'
+          sticky_summary: 'true'
+          incremental: 'true'
+          # Noise control: only high/critical stay inline; medium+low and
+          # style/doc findings go to the sticky summary (fail-open, never dropped).
+          route_severity_below: 'medium'
+          route_categories: 'style,documentation'
+          rule: .github/ocr-rules.json
