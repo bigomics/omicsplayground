@@ -20,11 +20,11 @@ catch_plot_error <- function(func) {
       func()
     },
     error = function(e) {
-      message("plot error: ", conditionMessage(e))
       ## req()/validate() conditions are normal control flow, not errors
       if (inherits(e, "shiny.silent.error")) {
         stop(e)
       }
+      message("plot error: ", conditionMessage(e))
       ## the plot function may have changed the layout (panels, mar); the
       ## error message needs the whole device to be legible
       graphics::layout(1)
@@ -59,8 +59,8 @@ qcbc_sample_color <- function(samples, colorby_var) {
 ## (e.g. integer batch codes) use a grey scale, anything else uses the factor
 ## levels as palette colours. Factors always resolve to real colour values:
 ## passing a factor to plot() can silently drop points (NA colours below the
-## first level).
-qcbc_sample_palette <- function(col1, breaks = c(0, 40, 100, 250, 1000, 999999)) {
+## first level). `values` holds the numeric values for the colour-bar limits.
+qcbc_sample_palette <- function(col1) {
   col1a <- as.character(unname(col1))
   values <- suppressWarnings(as.numeric(col1a))
   is.num <- all(!is.na(values)) && all(grepl("[0-9]", col1a))
@@ -69,7 +69,7 @@ qcbc_sample_palette <- function(col1, breaks = c(0, 40, 100, 250, 1000, 999999))
     if (!is.null(names(col1))) {
       cols <- stats::setNames(cols, names(col1))
     }
-    return(list(color = cols, is.num = FALSE, pal = NULL))
+    return(list(color = cols, is.num = FALSE, pal = NULL, values = NULL))
   }
   nsteps <- max(length(col1), 1)
   pal <- grDevices::colorRampPalette(c("gray", "black"))(nsteps)
@@ -77,5 +77,5 @@ qcbc_sample_palette <- function(col1, breaks = c(0, 40, 100, 250, 1000, 999999))
   if (!is.null(names(col1))) {
     cols <- stats::setNames(cols, names(col1))
   }
-  list(color = cols, is.num = TRUE, pal = pal)
+  list(color = cols, is.num = TRUE, pal = pal, values = values)
 }

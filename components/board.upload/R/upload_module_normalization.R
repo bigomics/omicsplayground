@@ -814,7 +814,7 @@ upload_module_normalization_server <- function(
         labs <- c(1, 0.85, 0.7, 0.55, 0.4)
 
         col1 <- qcbc_sample_color(samples, input$colorby_var)
-        palette <- qcbc_sample_palette(col1, breaks)
+        palette <- qcbc_sample_palette(col1)
         is.num <- palette$is.num
 
         cex1 <- cut(xdim, breaks, labs)
@@ -851,7 +851,7 @@ upload_module_normalization_server <- function(
         if (is.num) {
           plot.new()
           fields::image.plot(
-            legend.only = TRUE, col = palette$pal, zlim = range(col1),
+            legend.only = TRUE, col = palette$pal, zlim = range(palette$values),
             legend.width = 4, axis.args = list(cex.axis = 1.3, las = 1)
           )
         }
@@ -900,7 +900,7 @@ upload_module_normalization_server <- function(
         cex1 <- cut(nrow(pos1), breaks, labs)
         cex1 <- 2.7 * as.numeric(as.character(cex1))
 
-        palette <- qcbc_sample_palette(col1, breaks)
+        palette <- qcbc_sample_palette(col1)
         is.num <- palette$is.num
         color <- palette$color[rownames(pos0)]
 
@@ -944,7 +944,7 @@ upload_module_normalization_server <- function(
           plot.new()
           par(mar = c(3, 3, 3, 4.8))
           fields::image.plot(
-            legend.only = TRUE, col = palette$pal, zlim = range(col1),
+            legend.only = TRUE, col = palette$pal, zlim = range(palette$values),
             legend.width = 4, axis.args = list(cex.axis = 1.3, las = 1)
           )
         }

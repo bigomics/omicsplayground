@@ -110,11 +110,14 @@ test_that("colour helpers handle any annotate-by selection", {
   expect_false(is.factor(pal$color))
   expect_true(all(pal$color %in% grDevices::palette()))
 
-  props$Batch <- rep(c(1L, 2L), length.out = nrow(props))
+  props$Batch <- rep(c(0L, 1L), length.out = nrow(props))
   num <- qcbc_sample_palette(qcbc_sample_color(props, "Batch"))
   expect_true(num$is.num)
   expect_equal(length(num$color), nrow(props))
   expect_equal(names(num$color), rownames(props))
+  ## colour-bar limits use the numeric values, not factor level codes
+  expect_equal(range(num$values), c(0, 1))
+  expect_null(pal$values)
 })
 
 test_that("plot_all_methods() sizes points when a PC is missing", {
