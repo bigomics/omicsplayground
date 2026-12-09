@@ -125,6 +125,26 @@ test_that("catch_plot_error() shows an error plot after a partial plot", {
   expect_true(recovered$drawn)
 })
 
+test_that("catch_plot_error() leaves req()/validate() conditions to shiny", {
+  source(.qcbc_utils_file, local = FALSE, encoding = "UTF-8")
+  ## req()/validate() signal a silent condition: it must pass through so
+  ## shiny shows its own (non-error) state instead of an error plot
+  guarded <- function() {
+    shiny::req(NULL)
+  }
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  expect_error(catch_plot_error(guarded), class = "shiny.silent.error")
+
+  ## a real error still draws the error plot over the partial content
+  failing <- function() {
+    graphics::layout(matrix(1:4, ncol = 2))
+    plot(1:3, main = "partial")
+    stop("attempt to apply non-function")
+  }
+  expect_no_error(catch_plot_error(failing))
+})
+
 test_that("the QC/BC plot outputs show an error plot when a plot fails", {
   ## the module file registers the QC/BC plot outputs through PlotModuleServer
   src <- paste(readLines(.qcbc_file), collapse = " ")
