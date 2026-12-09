@@ -34,6 +34,9 @@ sys.source(.qcbc_file, envir = .qcbc_env, toplevel.env = .qcbc_env)
   body
 }
 
+## the QC/BC colour helpers used by the plot functions
+source(.qcbc_utils_file, local = FALSE, encoding = "UTF-8")
+
 ## run the extracted code with stubbed reactives and shiny
 .qcbc_plot_all_methods <- function(props, pos, input = list()) {
   env <- new.env()
@@ -47,6 +50,8 @@ sys.source(.qcbc_file, envir = .qcbc_env, toplevel.env = .qcbc_env)
   input$colorby_var <- input$colorby_var %||% "Groups"
   env$input <- input
   env$shiny <- asNamespace("shiny")
+  env$qcbc_sample_color <- qcbc_sample_color
+  env$qcbc_sample_palette <- qcbc_sample_palette
   body <- .qcbc_extract()
   eval(parse(text = c("plot_all_methods <- function() {", body, "}")), envir = env)
   env$plot_all_methods
@@ -86,6 +91,30 @@ test_that("plot_all_methods() colours samples after outlier removal", {
   grDevices::pdf(NULL)
   on.exit(grDevices::dev.off(), add = TRUE)
   expect_no_error(suppressWarnings(do.call(fn, list())))
+})
+
+test_that("colour helpers handle any annotate-by selection", {
+  props <- .qcbc_props()
+  groups <- as.character(factor(props$Groups))
+  expect_equal(as.character(qcbc_sample_color(props, "Groups")), groups)
+  ## unknown or absent selection falls back to the first variable
+  expect_equal(as.character(qcbc_sample_color(props, "unknown")), groups)
+  expect_equal(as.character(qcbc_sample_color(props, NULL)), groups)
+  expect_equal(names(qcbc_sample_color(props, "Groups")), rownames(props))
+
+  col1 <- qcbc_sample_color(props, "Groups")
+  pal <- qcbc_sample_palette(col1)
+  expect_false(pal$is.num)
+  expect_equal(names(pal$color), rownames(props))
+  ## real colour values, never a factor (factors can silently drop points)
+  expect_false(is.factor(pal$color))
+  expect_true(all(pal$color %in% grDevices::palette()))
+
+  props$Batch <- rep(c(1L, 2L), length.out = nrow(props))
+  num <- qcbc_sample_palette(qcbc_sample_color(props, "Batch"))
+  expect_true(num$is.num)
+  expect_equal(length(num$color), nrow(props))
+  expect_equal(names(num$color), rownames(props))
 })
 
 test_that("plot_all_methods() sizes points when a PC is missing", {

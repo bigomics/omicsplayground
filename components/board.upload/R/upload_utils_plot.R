@@ -20,6 +20,7 @@ catch_plot_error <- function(func) {
       func()
     },
     error = function(e) {
+      message("plot error: ", conditionMessage(e))
       ## req()/validate() conditions are normal control flow, not errors
       if (inherits(e, "shiny.silent.error")) {
         stop(e)
@@ -29,8 +30,52 @@ catch_plot_error <- function(func) {
       graphics::layout(1)
       graphics::par(mfrow = c(1, 1), mar = c(4, 4, 2, 0.5), oma = c(0, 0, 0, 0))
       plot.new()
-      text(0.5, 0.5, paste("Error:", conditionMessage(e)))
+      msg <- strwrap(paste("Error:", conditionMessage(e)), width = 60)
+      text(0.5, 0.5, paste(msg, collapse = "\n"))
       invisible(NULL)
     }
   )
+}
+
+
+## =============================================================================
+## ==================== QC/BC SAMPLE COLOURS ===================================
+## =============================================================================
+
+
+## Sample metadata used to colour the QC/BC sample plots, as a factor vector.
+## Falls back to the first variable when the stored selection no longer exists,
+## and uses [[ ]] so a one-column data.frame is never returned.
+qcbc_sample_color <- function(samples, colorby_var) {
+  colorby_var <- intersect(colorby_var, colnames(samples))
+  if (length(colorby_var) == 0) {
+    colorby_var <- colnames(samples)[1]
+  }
+  col1 <- factor(samples[[colorby_var[1]]])
+  stats::setNames(col1, rownames(samples))
+}
+
+## Colour vector for the sample plots, named by sample. Numeric variables
+## (e.g. integer batch codes) use a grey scale, anything else uses the factor
+## levels as palette colours. Factors always resolve to real colour values:
+## passing a factor to plot() can silently drop points (NA colours below the
+## first level).
+qcbc_sample_palette <- function(col1, breaks = c(0, 40, 100, 250, 1000, 999999)) {
+  col1a <- as.character(unname(col1))
+  values <- suppressWarnings(as.numeric(col1a))
+  is.num <- all(!is.na(values)) && all(grepl("[0-9]", col1a))
+  if (!is.num) {
+    cols <- grDevices::palette()[as.integer(col1)]
+    if (!is.null(names(col1))) {
+      cols <- stats::setNames(cols, names(col1))
+    }
+    return(list(color = cols, is.num = FALSE, pal = NULL))
+  }
+  nsteps <- max(length(col1), 1)
+  pal <- grDevices::colorRampPalette(c("gray", "black"))(nsteps)
+  cols <- unname(pal[cut(values, breaks = nsteps, include.lowest = TRUE)])
+  if (!is.null(names(col1))) {
+    cols <- stats::setNames(cols, names(col1))
+  }
+  list(color = cols, is.num = TRUE, pal = pal)
 }

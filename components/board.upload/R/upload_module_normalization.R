@@ -810,32 +810,16 @@ upload_module_normalization_server <- function(
           p[, c(xpc, ypc), drop = FALSE]
         })
 
-        ## subset with [[ ]] so a factor vector is returned (not a one-column
-        ## data.frame), and fall back to the first variable if needed
-        colorby_var <- intersect(input$colorby_var, colnames(samples))
-        if (length(colorby_var) == 0) {
-          colorby_var <- colnames(samples)[1]
-        }
-        col1 <- factor(samples[[colorby_var[1]]])
-
         breaks <- c(0, 40, 100, 250, 1000, 999999)
         labs <- c(1, 0.85, 0.7, 0.55, 0.4)
+
+        col1 <- qcbc_sample_color(samples, input$colorby_var)
+        palette <- qcbc_sample_palette(col1, breaks)
+        is.num <- palette$is.num
+
         cex1 <- cut(xdim, breaks, labs)
         cex1 <- 2.5 * as.numeric(as.character(cex1))
         if (is.na(cex1)) cex1 <- 1
-
-        cols <- NULL
-        ncol <- length(col1)
-        col1a <- as.character(unname(col1))
-        c1 <- all(!is.na(as.numeric(col1a)))
-        c2 <- all(grepl("[0-9]", col1a))
-        is.num <- (c1 & c2)
-        if (is.num) {
-          col1 <- as.numeric(col1a[!is.na(col1a)])
-          pal <- colorRampPalette(c("gray", "black"))(ncol)
-          cols <- pal[cut(col1, breaks = ncol, include.lowest = TRUE)]
-        }
-        color <- if (all(!is.null(cols))) cols else col1
 
         if (is.num) {
           par(mfrow = c(2, 4), mar = c(3, 3, 2, 1), mgp = c(2, 0.4, 0), tcl = -0.1)
@@ -847,8 +831,12 @@ upload_module_normalization_server <- function(
         }
 
         for (m in methods) {
-          if (m %in% names(pos.list) && !is.null(pos.list[[m]])) {
-            plot(pos.list[[m]],
+          pos <- pos.list[[m]]
+          if (!is.null(pos)) {
+            ## colours matched by sample name: the corrected panels may plot
+            ## fewer samples than the uncorrected one (outliers removed)
+            color <- palette$color[rownames(pos)]
+            plot(pos,
               col = color, cex = cex1,
               pch = 20, las = 1,
               xlab = paste0("PC", xpc), ylab = paste0("PC", ypc)
@@ -863,7 +851,7 @@ upload_module_normalization_server <- function(
         if (is.num) {
           plot.new()
           fields::image.plot(
-            legend.only = TRUE, col = pal, zlim = range(col1),
+            legend.only = TRUE, col = palette$pal, zlim = range(col1),
             legend.width = 4, axis.args = list(cex.axis = 1.3, las = 1)
           )
         }
@@ -905,27 +893,16 @@ upload_module_normalization_server <- function(
 
         pheno <- playbase::contrasts2pheno(r_contrasts(), r_samples())
         pheno <- pheno[rownames(pos0)]
-        colorby_var <- input$colorby_var
-        colorby_var <- intersect(colorby_var, colnames(samples))
         samples <- samples[rownames(pos0), , drop = FALSE]
-        col1 <- factor(samples[, colorby_var])
+        col1 <- qcbc_sample_color(samples, input$colorby_var)
         breaks <- c(0, 40, 100, 250, 1000, 999999)
         labs <- c(1, 0.85, 0.7, 0.55, 0.4)
         cex1 <- cut(nrow(pos1), breaks, labs)
         cex1 <- 2.7 * as.numeric(as.character(cex1))
 
-        cols <- NULL
-        ncol <- length(col1)
-        col1a <- as.character(unname(col1))
-        c1 <- all(!is.na(as.numeric(col1a)))
-        c2 <- all(grepl("[0-9]", col1a))
-        is.num <- (c1 & c2)
-        if (is.num) {
-          col1 <- as.numeric(col1a[!is.na(col1a)])
-          pal <- colorRampPalette(c("gray", "black"))(ncol)
-          cols <- pal[cut(col1, breaks = ncol, include.lowest = TRUE)]
-        }
-        color <- if (all(!is.null(cols))) cols else col1
+        palette <- qcbc_sample_palette(col1, breaks)
+        is.num <- palette$is.num
+        color <- palette$color[rownames(pos0)]
 
         if (is.num) {
           layout(matrix(c(1, 2, 3), ncol = 3), widths = c(4, 4, 2))
@@ -956,7 +933,7 @@ upload_module_normalization_server <- function(
         }
 
         plot(pos1,
-          col = color, pch = 20, cex = cex1, las = 1,
+          col = color[rownames(pos1)], pch = 20, cex = cex1, las = 1,
           cex.axis = cex.axis, cex.lab = cex.lab,
           main = method, cex.main = cex.main,
           xlab = paste0("PC", xpc, " (", round(pos1.varexp[[method]][xpc], 2), "%)"),
@@ -967,7 +944,7 @@ upload_module_normalization_server <- function(
           plot.new()
           par(mar = c(3, 3, 3, 4.8))
           fields::image.plot(
-            legend.only = TRUE, col = pal, zlim = range(col1),
+            legend.only = TRUE, col = palette$pal, zlim = range(col1),
             legend.width = 4, axis.args = list(cex.axis = 1.3, las = 1)
           )
         }
