@@ -1,0 +1,9 @@
+{
+  "rules": [
+    {
+      "path": "**/*",
+      "rule": "## Finding Quality Bar (repo policy)\n- Report only defects you are confident are real in the CHANGED code, with concrete evidence from the diff.\n- When torn between reporting and skipping, skip. A review with zero findings is a valid outcome.\n- Do not report speculative scenarios that existing guards, validation, or tests already handle, or that require unlikely inputs with no evidence in the diff.\n- Do not report style, formatting, naming, or documentation-wording preferences.\n- Reserve critical/high severity for defects that break the build, package install, or produce wrong results. Everything else is medium or low.\n- Prefer a few high-confidence findings over an exhaustive list.",
+      "merge_system_rule": true
+    }
+  ]
+}
