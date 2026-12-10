@@ -18,6 +18,12 @@ realign_counts_to_X <- function(X, counts) {
     } else {
       counts <- counts[rownames(X), , drop = FALSE]
     }
+    if (!identical(rownames(X), rownames(counts))) {
+      stop(
+        "[realign_counts_to_X] cannot realign counts to normalized features: ",
+        nrow(counts), " counts row(s) vs ", nrow(X), " normalized row(s)"
+      )
+    }
   }
   counts
 }
@@ -163,7 +169,12 @@ upload_module_normalization_server <- function(
           } else if (upload_datatype() == "methylomics") {
             nX <- try(playbase::normalizeMethylation(X, m, meth_type()), silent = TRUE)
             ## try() returns the error object on failure, not NULL.
-            if (!inherits(nX, "try-error") && !is.null(nX)) X <- nX
+            if (inherits(nX, "try-error")) {
+              err <- conditionMessage(attr(nX, "condition"))
+              info("[normalization_server:normalizedX] normalizeMethylation failed, using un-normalized data:", err)
+            } else if (!is.null(nX)) {
+              X <- nX
+            }
             rm(nX)
           } else {
             info("[normalization_server:normalizedX] normalizing data using", m)
@@ -273,14 +284,15 @@ upload_module_normalization_server <- function(
         }
         ## updateSelectInput() without selected= resets to the first choice;
         ## isolate() avoids retriggering this comparison on every bec_method pick.
+        ## selected= only once bec_method is actually bound (NULL on first
+        ## run): sending it while still NULL would reset a saved default.
         cur <- shiny::isolate(input$bec_method)
-        keep <- if (!is.null(cur) && cur %in% methods) cur else methods[1]
-        shiny::updateSelectInput(
-          session,
-          "bec_method",
-          choices = methods,
-          selected = keep
-        )
+        if (!is.null(cur)) {
+          keep <- if (cur %in% methods) cur else methods[1]
+          shiny::updateSelectInput(session, "bec_method", choices = methods, selected = keep)
+        } else {
+          shiny::updateSelectInput(session, "bec_method", choices = methods)
+        }
         xlist.init <- list("uncorrected" = X0, "normalized" = X1)
 
         shiny::withProgress(
