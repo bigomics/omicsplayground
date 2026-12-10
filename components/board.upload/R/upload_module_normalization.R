@@ -22,6 +22,12 @@ upload_module_normalization_ui <- function(id, height = "100%") {
 #' would come out misaligned. pgx.createPGX compares rownames element-wise, so that
 #' case errors rather than corrupting silently. Same caveat as playbase.
 #'
+#' Every normalizer in the other selected methods only rewrites values in place
+#' (normalizeExpression, imputeMissing, normalizeMultiOmics keep row *identity*),
+#' so with name multiplicity kept too the duplicate branch keeps exactly X's rows
+#' and rows that X dropped (e.g. all-NA probes filtered out) are dropped here as
+#' well. The stop() below guards that invariant instead of trusting it.
+#'
 #' @param X normalized matrix, the reference for row identity and order
 #' @param counts counts matrix to realign
 #' @return counts, subset to X's features
@@ -32,6 +38,12 @@ realign_counts_to_X <- function(X, counts) {
       counts <- counts[rownames(counts) %in% rownames(X), , drop = FALSE]
     } else {
       counts <- counts[rownames(X), , drop = FALSE]
+    }
+    if (!identical(rownames(X), rownames(counts))) {
+      stop(
+        "[realign_counts_to_X] cannot realign counts to normalized features: ",
+        nrow(counts), " counts row(s) vs ", nrow(X), " normalized row(s)"
+      )
     }
   }
   counts
@@ -214,10 +226,12 @@ upload_module_normalization_server <- function(
             }
           }
           res <- playbase::detectOutlierSamples(X, plot = FALSE)
-          ## NA-safe, matching pgx.preprocess: a non-finite z-score must not read as
-          ## an outlier, and must not reach the if() below as NA (which errors with
-          ## "missing value where TRUE/FALSE needed").
-          is.outlier <- !is.na(res$z.outlier) & (res$z.outlier > threshold)
+          ## Finite-safe: a non-finite z-score (NaN or Inf) must not read as an
+          ## outlier, and must not reach the if() below as NA (which errors with
+          ## "missing value where TRUE/FALSE needed"). is.na() alone would let Inf
+          ## through. (playbase::pgx.preprocess still uses !is.na() here; that is
+          ## the playbase-side counterpart to fix separately.)
+          is.outlier <- is.finite(res$z.outlier) & (res$z.outlier > threshold)
           if (any(is.outlier) && !all(is.outlier)) {
             X <- X[, which(!is.outlier), drop = FALSE]
             counts <- counts[, colnames(X), drop = FALSE]
@@ -239,6 +253,9 @@ upload_module_normalization_server <- function(
       ## ------------------------------------------------------------------
       ## Compute reactive
       ## ------------------------------------------------------------------
+      ## Number of times results_correction_methods() has run. Read only by that
+      ## reactive (and only isolated from): see the bec_method handling below.
+      n_dropdown_runs <- shiny::reactiveVal(0)
       results_correction_methods <- reactive({
         shiny::req(dim(cleanX()$X), dim(r_contrasts()), dim(r_samples()))
         if( ncol(r_contrasts()) == 0) return(NULL)
@@ -305,14 +322,29 @@ upload_module_normalization_server <- function(
         ## bec_method, so merely picking a method in the dropdown would re-run the
         ## whole 5-method comparison (minutes, behind a blocking progress modal)
         ## instead of just re-rendering the preview plot from the cached result.
+        ##
+        ## On the first run Shiny has not yet received the dropdown's default, and
+        ## input$bec_method is NULL rather than the selected "SVA". Flushing pending
+        ## inputs there does not work: such a run may execute again after becoming
+        ## up to date, and its updateSelectInput() would then loop forever. So skip
+        ## the first run (n_dropdown_runs counts this reactive's runs; it is up to
+        ## date whenever it executes) and wait for a later one, which sees the
+        ## bound value: selecting a method, bec_param or bec_full_features all
+        ## re-run this reactive, and every client also re-runs it once right after
+        ## its value is bound. Until then, when the method simply cannot be seen,
+        ## leave the dropdown alone rather than holding a stale "SVA".
         cur <- shiny::isolate(input$bec_method)
-        keep <- if (!is.null(cur) && cur %in% methods) cur else methods[1]
-        shiny::updateSelectInput(
-          session,
-          "bec_method",
-          choices = methods,
-          selected = keep
-        )
+        first <- isTRUE(n_dropdown_runs() == 0)
+        n_dropdown_runs(isTRUE(n_dropdown_runs()) + 1)
+        if (!is.null(cur) && !first) {
+          keep <- if (cur %in% methods) cur else methods[1]
+          shiny::updateSelectInput(
+            session,
+            "bec_method",
+            choices = methods,
+            selected = keep
+          )
+        }
         xlist.init <- list("uncorrected" = X0, "normalized" = X1)
 
         shiny::withProgress(
@@ -655,10 +687,10 @@ upload_module_normalization_server <- function(
 
       ## sample outlier PCA plot
       plot.outlierPCA <- function(pos, z, z0, shownames) {
-        ## NA-safe, same reason as cleanX: a non-finite z-score would otherwise
-        ## make any(is.outlier) return NA and the if() below throw
-        ## "missing value where TRUE/FALSE needed".
-        is.outlier <- !is.na(z) & (z > z0)
+        ## Finite-safe, same reason as cleanX: a non-finite z-score would either
+        ## make any(is.outlier) return NA and the if() below throw "missing value
+        ## where TRUE/FALSE needed", or (for Inf) flag the sample as an outlier.
+        is.outlier <- is.finite(z) & (z > z0)
         col1 <- "grey70"
         cex1 <- cut(nrow(pos),
           breaks = c(0, 40, 100, 250, 1000, 999999),
