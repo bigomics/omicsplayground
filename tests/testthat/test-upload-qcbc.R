@@ -37,7 +37,9 @@ sys.source(.qcbc_file, envir = .qcbc_env, toplevel.env = .qcbc_env)
 ## the QC/BC colour helpers used by the plot functions
 source(.qcbc_utils_file, local = FALSE, encoding = "UTF-8")
 
-## run the extracted code with stubbed reactives and shiny
+## run the extracted code with stubbed reactives and shiny. By default the
+## corrected positions only contain ComBat (methods that never ran are absent
+## from res$pos, e.g. NPM when there are more than 100 samples).
 .qcbc_plot_all_methods <- function(props, pos, input = list()) {
   env <- new.env()
   env$results_outlier_methods <- function() list(pos = list(pca = pos))
@@ -108,7 +110,12 @@ test_that("colour helpers handle any annotate-by selection", {
   expect_equal(names(pal$color), rownames(props))
   ## real colour values, never a factor (factors can silently drop points)
   expect_false(is.factor(pal$color))
-  expect_true(all(pal$color %in% grDevices::palette()))
+  expect_false(anyNA(pal$color))
+  ## more levels than the default palette must not index past its end
+  many <- data.frame(Site = paste0("S", 1:12), row.names = paste0("s", 1:12))
+  pal_many <- qcbc_sample_palette(qcbc_sample_color(many, "Site"))
+  expect_equal(length(pal_many$color), 12)
+  expect_false(anyNA(pal_many$color))
 
   props$Batch <- rep(c(0L, 1L), length.out = nrow(props))
   num <- qcbc_sample_palette(qcbc_sample_color(props, "Batch"))
