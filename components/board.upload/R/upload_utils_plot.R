@@ -65,7 +65,11 @@ qcbc_sample_palette <- function(col1) {
   values <- suppressWarnings(as.numeric(col1a))
   is.num <- all(!is.na(values)) && all(grepl("[0-9]", col1a))
   if (!is.num) {
-    cols <- grDevices::palette()[as.integer(col1)]
+    ## palette() defaults to 8 colours; size to the number of levels so
+    ## a >8-level variable (e.g. batch/site IDs) does not index past the
+    ## end and silently produce NA colours again
+    pal <- grDevices::palette.colors(max(nlevels(col1), 1), recycle = TRUE)
+    cols <- pal[as.integer(col1)]
     if (!is.null(names(col1))) {
       cols <- stats::setNames(cols, names(col1))
     }
