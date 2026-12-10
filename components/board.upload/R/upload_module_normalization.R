@@ -194,8 +194,8 @@ upload_module_normalization_server <- function(
             }
           }
           res <- playbase::detectOutlierSamples(X, plot = FALSE)
-          ## is.na() first: a non-finite z-score must not read as an outlier.
-          is.outlier <- !is.na(res$z.outlier) & (res$z.outlier > threshold)
+          ## is.finite(): a non-finite z-score must not read as an outlier.
+          is.outlier <- is.finite(res$z.outlier) & (res$z.outlier > threshold)
           if (any(is.outlier) && !all(is.outlier)) {
             X <- X[, which(!is.outlier), drop = FALSE]
             counts <- counts[, colnames(X), drop = FALSE]
@@ -623,7 +623,7 @@ upload_module_normalization_server <- function(
 
       ## sample outlier PCA plot
       plot.outlierPCA <- function(pos, z, z0, shownames) {
-        is.outlier <- !is.na(z) & (z > z0) ## non-finite z must not read as outlier
+        is.outlier <- is.finite(z) & (z > z0) ## non-finite z must not read as outlier
         col1 <- "grey70"
         cex1 <- cut(nrow(pos),
           breaks = c(0, 40, 100, 250, 1000, 999999),
