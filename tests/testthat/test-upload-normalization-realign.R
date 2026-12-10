@@ -91,3 +91,45 @@ test_that("the outlier PCA plot does not flag non-finite z-scores", {
   expect_identical(.nm_outlier_pca(z = c(Inf, -Inf, NaN, NA), z0 = -1), rep(FALSE, 4))
   expect_identical(.nm_outlier_pca(z = c(Inf, 2, 0.5), z0 = 1), c(FALSE, TRUE, FALSE))
 })
+
+## the batch-correction dropdown block of results_correction_methods(): editable
+## so its shiny:: calls can be resolved to the recording fakes below
+.nm_dropdown_lines <- function() {
+  src <- readLines(.nm_file)
+  a <- grep("Preserve the user's choice", src)
+  b <- grep("xlist.init <- list", src)
+  keep <- src[a:(b - 1)]
+  keep[!grepl("^\\s*##", keep)]
+}
+
+test_that("the bec_method dropdown only refreshes choices until the method is bound", {
+  lines <- gsub("shiny::", "", .nm_dropdown_lines(), fixed = TRUE)
+  ## run the real block against a fake input/session; `seen` records every
+  ## updateSelectInput() call as "choices|selected=<method>"
+  run <- function(cur, methods = c("ComBat", "limma", "RUV", "SVA")) {
+    env <- new.env()
+    env$methods <- methods
+    env$input <- list(bec_method = cur)
+    env$session <- "session"
+    env$seen <- character()
+    env$isolate <- function(expr) expr
+    env$updateSelectInput <- function(session, id, ...) {
+      args <- list(...)
+      env$seen <- c(env$seen, paste0(
+        if (is.null(args$choices)) "" else "choices",
+        if (is.null(args$selected)) "" else paste0("|selected=", args$selected)
+      ))
+      NULL
+    }
+    eval(parse(text = lines), envir = env)
+    env$seen
+  }
+  ## method not bound: refresh the choices only, so a saved default or the user's
+  ## pick cannot be reset to the first method
+  expect_identical(run(NULL), "choices")
+  ## a bound method is kept, including a saved default such as "SVA"
+  expect_identical(run("SVA"), "choices|selected=SVA")
+  expect_identical(run("limma"), "choices|selected=limma")
+  ## a method no longer offered falls back to the first choice
+  expect_identical(run("NPM", methods = c("ComBat", "SVA")), "choices|selected=ComBat")
+})

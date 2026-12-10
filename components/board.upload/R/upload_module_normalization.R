@@ -260,11 +260,6 @@ upload_module_normalization_server <- function(
       ## ------------------------------------------------------------------
       ## Compute reactive
       ## ------------------------------------------------------------------
-      ## Number of times results_correction_methods() has run (see the bec_method
-      ## handling below). A plain environment cell: a reactiveVal() written inside
-      ## that reactive would invalidate it and re-schedule its consumers.
-      n_dropdown_runs <- new.env()
-      n_dropdown_runs$n <- 0
       results_correction_methods <- reactive({
         shiny::req(dim(cleanX()$X), dim(r_contrasts()), dim(r_samples()))
         if( ncol(r_contrasts()) == 0) return(NULL)
@@ -332,25 +327,18 @@ upload_module_normalization_server <- function(
         ## whole 5-method comparison (minutes, behind a blocking progress modal)
         ## instead of just re-rendering the preview plot from the cached result.
         ##
-        ## On the first run Shiny has not yet received the dropdown's default, and
-        ## input$bec_method is NULL rather than the selected "SVA". Flushing pending
-        ## inputs there does not work: such a run may execute again after becoming
-        ## up to date, and its updateSelectInput() would then loop forever. So skip
-        ## the first run (n_dropdown_runs counts this reactive's runs; it is up to
-        ## date whenever it executes) and wait for a later one, which sees the
-        ## bound value: selecting a method, bec_param or bec_full_features all
-        ## re-run this reactive, and every client also re-runs it once right after
-        ## its value is bound. Until then, when the method simply cannot be seen,
-        ## leave the dropdown alone rather than holding a stale "SVA".
+        ## The dropdown's own default can be seen before this reactive's first run,
+        ## when the comparison is computed lazily. But a run that is already in
+        ## flight when the value becomes bound can execute with values reverted to
+        ## what they were when it was queued, i.e. NULL; any update it sends then
+        ## re-updates it, which loops forever in some Shiny versions. Sending no
+        ## `selected` in that state leaves the dropdown alone (it keeps its own
+        ## default or the user's pick) instead of resetting it to the first method.
         cur <- shiny::isolate(input$bec_method)
-        first <- n_dropdown_runs$n == 0
-        n_dropdown_runs$n <- n_dropdown_runs$n + 1
         keep <- if (!is.null(cur) && cur %in% methods) cur else methods[1]
-        if (!is.null(cur) && !first) {
+        if (!is.null(cur)) {
           shiny::updateSelectInput(session, "bec_method", choices = methods, selected = keep)
         } else {
-          ## method not bound yet: refresh the choices, but leave the dropdown's
-          ## own selection alone (it may be a saved default this run cannot see)
           shiny::updateSelectInput(session, "bec_method", choices = methods)
         }
         xlist.init <- list("uncorrected" = X0, "normalized" = X1)
