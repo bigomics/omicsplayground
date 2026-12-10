@@ -6,6 +6,28 @@ upload_module_normalization_ui <- function(id, height = "100%") {
   uiOutput(ns("normalization"), fill = TRUE)
 }
 
+#' Realign counts to X's rows without collapsing duplicated feature names.
+#' @param X normalized matrix (reference row identity/order)
+#' @param counts counts matrix to realign
+#' @return counts, subset to X's features
+#' @noRd
+realign_counts_to_X <- function(X, counts) {
+  if (!identical(rownames(X), rownames(counts))) {
+    if (anyDuplicated(rownames(counts))) {
+      counts <- counts[rownames(counts) %in% rownames(X), , drop = FALSE]
+    } else {
+      counts <- counts[rownames(X), , drop = FALSE]
+    }
+    if (!identical(rownames(X), rownames(counts))) {
+      stop(
+        "[realign_counts_to_X] cannot realign counts to normalized features: ",
+        nrow(counts), " counts row(s) vs ", nrow(X), " normalized row(s)"
+      )
+    }
+  }
+  counts
+}
+
 
 upload_module_normalization_server <- function(
   id,
@@ -146,7 +168,13 @@ upload_module_normalization_server <- function(
             X <- playbase::normalizeMultiOmics(X)
           } else if (upload_datatype() == "methylomics") {
             nX <- try(playbase::normalizeMethylation(X, m, meth_type()), silent = TRUE)
-            if (!is.null(nX)) X <- nX
+            ## try() returns the error object on failure, not NULL.
+            if (inherits(nX, "try-error")) {
+              err <- conditionMessage(attr(nX, "condition"))
+              info("[normalization_server:normalizedX] normalizeMethylation failed, using un-normalized data:", err)
+            } else if (!is.null(nX)) {
+              X <- nX
+            }
             rm(nX)
           } else {
             info("[normalization_server:normalizedX] normalizing data using", m)
@@ -164,9 +192,7 @@ upload_module_normalization_server <- function(
         shiny::req(dim(normalizedX()), dim(imputedX()$counts))
         X <- normalizedX()        
         counts <- imputedX()$counts
-        kk <- intersect(rownames(X), rownames(counts))
-        X <- X[kk, , drop = FALSE]
-        counts <- counts[kk, , drop = FALSE]
+        counts <- realign_counts_to_X(X, counts)
         is.mox <- playbase::is.multiomics(rownames(counts))
         if (input$remove_outliers) {
           threshold <- input$outlier_threshold
@@ -179,7 +205,8 @@ upload_module_normalization_server <- function(
             }
           }
           res <- playbase::detectOutlierSamples(X, plot = FALSE)
-          is.outlier <- (res$z.outlier > threshold)
+          ## is.finite(): a non-finite z-score must not read as an outlier.
+          is.outlier <- is.finite(res$z.outlier) & (res$z.outlier > threshold)
           if (any(is.outlier) && !all(is.outlier)) {
             X <- X[, which(!is.outlier), drop = FALSE]
             counts <- counts[, colnames(X), drop = FALSE]
@@ -255,11 +282,17 @@ upload_module_normalization_server <- function(
         if (ncol(X0) > 100 || upload_datatype() == "methylomics") {
           methods <- methods[methods != "NPM"]
         }
-        shiny::updateSelectInput(
-          session,
-          "bec_method",
-          choices = methods
-        )
+        ## updateSelectInput() without selected= resets to the first choice;
+        ## isolate() avoids retriggering this comparison on every bec_method pick.
+        ## selected= only once bec_method is actually bound (NULL on first
+        ## run): sending it while still NULL would reset a saved default.
+        cur <- shiny::isolate(input$bec_method)
+        if (!is.null(cur)) {
+          keep <- if (cur %in% methods) cur else methods[1]
+          shiny::updateSelectInput(session, "bec_method", choices = methods, selected = keep)
+        } else {
+          shiny::updateSelectInput(session, "bec_method", choices = methods)
+        }
         xlist.init <- list("uncorrected" = X0, "normalized" = X1)
 
         shiny::withProgress(
@@ -602,7 +635,7 @@ upload_module_normalization_server <- function(
 
       ## sample outlier PCA plot
       plot.outlierPCA <- function(pos, z, z0, shownames) {
-        is.outlier <- (z > z0)
+        is.outlier <- is.finite(z) & (z > z0) ## non-finite z must not read as outlier
         col1 <- "grey70"
         cex1 <- cut(nrow(pos),
           breaks = c(0, 40, 100, 250, 1000, 999999),
