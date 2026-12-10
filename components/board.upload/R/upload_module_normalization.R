@@ -680,7 +680,7 @@ upload_module_normalization_server <- function(
 
         methods <- c("uncorrected", sort(c("ComBat", "limma", "RUV", "SVA", "NPM")))
         methods <- intersect(methods, names(res$pos))
-        colorby_var <- intersect(input$colorby_var, colnames(samples))
+        palette <- qcbc_sample_palette(qcbc_sample_color(samples, input$colorby_var))
 
         ## arrow endpoints for a method: named 2-col matrix in loading- or
         ## correlation-units (scaled to the score cloud later). Both come
@@ -717,8 +717,8 @@ upload_module_normalization_server <- function(
           }
           scores <- P[, c(xpc, ypc), drop = FALSE]
 
-          smp <- samples[rownames(scores), , drop = FALSE]
-          color <- factor(smp[, colorby_var])
+          ## colours matched by sample name, see plot_all_methods()
+          color <- palette$color[rownames(scores)]
           cex1 <- cut(nrow(scores), c(0, 40, 100, 250, 1000, 999999), c(1, 0.85, 0.7, 0.55, 0.4))
           cex1 <- 2 * as.numeric(as.character(cex1))
           if (is.na(cex1)) cex1 <- 1

@@ -127,6 +127,19 @@ test_that("colour helpers handle any annotate-by selection", {
   expect_null(pal$values)
 })
 
+test_that("plot_bec_biplot() colours samples through the shared helper", {
+  src <- paste(readLines(.qcbc_file), collapse = " ")
+  ## the biplot views (bec_view loadings/pheno) use the same colour helper
+  expect_match(src, "plot_bec_biplot <- function", fixed = TRUE)
+  expect_match(
+    src,
+    "palette <- qcbc_sample_palette\\(qcbc_sample_color\\(samples,",
+    perl = TRUE
+  )
+  ## no raw single-column subsetting of the sample metadata is left
+  expect_no_match(src, "samples\\[, colorby_var\\]", perl = TRUE)
+})
+
 test_that("plot_all_methods() sizes points when a PC is missing", {
   ## a stored PC5 selection with only 2 computed PCs drops the uncorrected
   ## matrix from pos.list, but the point size must still be numeric
