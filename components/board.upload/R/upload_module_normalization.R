@@ -193,7 +193,14 @@ upload_module_normalization_server <- function(
             ## error object, which this then assigned to X. req(dim(X)) downstream
             ## silently blocks cleanX and the panel goes blank with no message.
             ## playbase::pgx.preprocess has the inherits() guard; this did not.
-            if (!inherits(nX, "try-error") && !is.null(nX)) X <- nX
+            ## Falling back leaves X un-normalized, so say so instead of silently
+            ## continuing (same as the pgx.preprocess fallback).
+            if (inherits(nX, "try-error")) {
+              err <- conditionMessage(attr(nX, "condition"))
+              info("[normalization_server:normalizedX] normalizeMethylation failed, using un-normalized data:", err)
+            } else if (!is.null(nX)) {
+              X <- nX
+            }
             rm(nX)
           } else {
             info("[normalization_server:normalizedX] normalizing data using", m)
@@ -253,9 +260,11 @@ upload_module_normalization_server <- function(
       ## ------------------------------------------------------------------
       ## Compute reactive
       ## ------------------------------------------------------------------
-      ## Number of times results_correction_methods() has run. Read only by that
-      ## reactive (and only isolated from): see the bec_method handling below.
-      n_dropdown_runs <- shiny::reactiveVal(0)
+      ## Number of times results_correction_methods() has run (see the bec_method
+      ## handling below). A plain environment cell: a reactiveVal() written inside
+      ## that reactive would invalidate it and re-schedule its consumers.
+      n_dropdown_runs <- new.env()
+      n_dropdown_runs$n <- 0
       results_correction_methods <- reactive({
         shiny::req(dim(cleanX()$X), dim(r_contrasts()), dim(r_samples()))
         if( ncol(r_contrasts()) == 0) return(NULL)
@@ -334,16 +343,15 @@ upload_module_normalization_server <- function(
         ## its value is bound. Until then, when the method simply cannot be seen,
         ## leave the dropdown alone rather than holding a stale "SVA".
         cur <- shiny::isolate(input$bec_method)
-        first <- isTRUE(n_dropdown_runs() == 0)
-        n_dropdown_runs(isTRUE(n_dropdown_runs()) + 1)
+        first <- n_dropdown_runs$n == 0
+        n_dropdown_runs$n <- n_dropdown_runs$n + 1
+        keep <- if (!is.null(cur) && cur %in% methods) cur else methods[1]
         if (!is.null(cur) && !first) {
-          keep <- if (cur %in% methods) cur else methods[1]
-          shiny::updateSelectInput(
-            session,
-            "bec_method",
-            choices = methods,
-            selected = keep
-          )
+          shiny::updateSelectInput(session, "bec_method", choices = methods, selected = keep)
+        } else {
+          ## method not bound yet: refresh the choices, but leave the dropdown's
+          ## own selection alone (it may be a saved default this run cannot see)
+          shiny::updateSelectInput(session, "bec_method", choices = methods)
         }
         xlist.init <- list("uncorrected" = X0, "normalized" = X1)
 
