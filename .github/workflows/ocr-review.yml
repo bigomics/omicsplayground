@@ -11,7 +11,7 @@ on:
       base_ref:
         description: 'Base ref'
         required: false
-        default: main
+        default: devel
       head_sha:
         description: 'Head commit SHA (manual runs only)'
         required: false
@@ -20,13 +20,49 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  actions: read
 
 jobs:
   ocr-review:
-    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.user.login == 'BigomicsYoda' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, ginza]
     steps:
-      - uses: alibaba/open-code-review@v1.14.9
+      - name: Enforce 3-round cap
+        id: cap
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "Non-PR event: cap not applied."
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          WF_ID=$(gh api "repos/$REPO/actions/workflows" --jq '.workflows[] | select(.path == ".github/workflows/ocr-review.yml") | .id' 2>/dev/null || true)
+          if [ -z "$WF_ID" ]; then
+            echo "Could not resolve OCR workflow id; cap not applied."
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          PRIOR=$(gh api "repos/$REPO/actions/workflows/$WF_ID/runs?event=pull_request&branch=$HEAD_REF&per_page=100" --jq "[.workflow_runs[] | select(.id != $RUN_ID)] | length" 2>/dev/null || true)
+          if [ -z "$PRIOR" ]; then
+            echo "Could not count prior runs; cap not applied."
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Prior OCR review runs on $HEAD_REF: $PRIOR (cap 3)"
+          if [ "$PRIOR" -ge 3 ]; then
+            echo "Round cap reached (3). Skipping this review."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: OCR review
+        if: steps.cap.outputs.skip != 'true'
+        uses: alibaba/open-code-review@v1.14.9
         with:
           pr_number: ${{ inputs.pr_number || '' }}
           base_ref: ${{ inputs.base_ref || '' }}
