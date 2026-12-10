@@ -53,6 +53,12 @@ Format: icon + `file:line` + one-sentence reason. No new findings after it.
 The verdict is posted by a neutral reviewer, not the PR author, so the
 ✅/❌ calls are not self-graded.
 
+The OCR workflow also syncs a `bot-reviewed` label as a visual signal, not a
+formal approval: applied when the latest review reports no blocking findings
+(high/critical findings the routing policy keeps inline — medium/low and
+style/docs route to the summary and never block), removed when any are. The
+verdict comment stays the authoritative record.
+
 ## Conventions
 
 - **Agent docs.** `AGENTS.md` is the canonical agent context file. Where a

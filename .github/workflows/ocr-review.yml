@@ -80,6 +80,7 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
       - name: OCR review
+        id: ocr
         if: steps.cap.outputs.skip != 'true'
         uses: alibaba/open-code-review@v1.14.9
         with:
@@ -98,3 +99,28 @@ jobs:
           route_severity_below: 'medium'
           route_categories: 'style,documentation'
           rule: .github/ocr-rules.json
+      - name: Sync bot-reviewed label
+        if: steps.cap.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          INLINE: ${{ steps.ocr.outputs.comments_inline }}
+          SKIPPED: ${{ steps.ocr.outputs.comments_skipped }}
+          FAILED: ${{ steps.ocr.outputs.comments_failed }}
+        run: |
+          # blocking = high/critical findings the routing policy keeps inline:
+          # posted now + suppressed by incremental (already on the PR from an
+          # earlier round) + failed to post. medium/low and style/docs findings
+          # route to the summary; by policy they never block.
+          BLOCKING=$(( ${INLINE:-0} + ${SKIPPED:-0} + ${FAILED:-0} ))
+          HAS=$(gh api "repos/$REPO/issues/$PR_NUMBER/labels" --jq '[.[] | select(.name == "bot-reviewed")] | length')
+          if [ "$BLOCKING" -eq 0 ]; then
+            if [ "$HAS" -eq 0 ]; then
+              gh api "repos/$REPO/issues/$PR_NUMBER/labels" -X POST -f 'labels[]=bot-reviewed' --silent
+              echo "No blocking findings this run: added bot-reviewed."
+            fi
+          elif [ "$HAS" -gt 0 ]; then
+            gh api "repos/$REPO/issues/$PR_NUMBER/labels/bot-reviewed" -X DELETE --silent
+            echo "Blocking findings this run ($BLOCKING): removed bot-reviewed."
+          fi
