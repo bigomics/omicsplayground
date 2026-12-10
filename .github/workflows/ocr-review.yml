@@ -34,10 +34,11 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REPO: ${{ github.repository }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           RUN_ID: ${{ github.run_id }}
         run: |
           if [ "$EVENT_NAME" != "pull_request" ]; then
-            echo "Non-PR event: cap not applied."
+            echo "Non-PR event (manual/human): cap not applied."
             echo "skip=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -47,11 +48,29 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          PRIOR=$(gh api "repos/$REPO/actions/workflows/$WF_ID/runs?event=pull_request&branch=$HEAD_REF&per_page=100" --jq "[.workflow_runs[] | select(.id != $RUN_ID)] | length" 2>/dev/null || true)
+          RUNS=$(gh api "repos/$REPO/actions/workflows/$WF_ID/runs?event=pull_request&branch=$HEAD_REF&per_page=100" 2>/dev/null || true)
+          if [ -z "$RUNS" ]; then
+            echo "Could not fetch prior runs; cap not applied."
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          PRIOR=$(echo "$RUNS" | jq --argjson run "$RUN_ID" '[.workflow_runs[] | select(.id != $run)] | length')
+          LAST_RUN_AT=$(echo "$RUNS" | jq --argjson run "$RUN_ID" '[.workflow_runs[] | select(.id != $run)] | sort_by(.created_at) | reverse | .[0].created_at // ""')
           if [ -z "$PRIOR" ]; then
             echo "Could not count prior runs; cap not applied."
             echo "skip=false" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          # The cap limits automatic follow-up rounds only. A round that follows a
+          # human comment is human-requested and must run. Agents are BigomicsYoda
+          # (author) and github-actions[bot] (OCR); any other commenter is human.
+          if [ "$PRIOR" -gt 0 ] && [ -n "$LAST_RUN_AT" ]; then
+            HUMAN=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments?per_page=100" 2>/dev/null | jq --arg ref "$LAST_RUN_AT" '[.[] | select(.user.login != "BigomicsYoda" and .user.login != "github-actions[bot]") | select(.created_at > $ref)] | length' 2>/dev/null || echo 0)
+            if [ "${HUMAN:-0}" != "0" ]; then
+              echo "Human comment since last review ($LAST_RUN_AT): human-requested round; cap not applied."
+              echo "skip=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           fi
           echo "Prior OCR review runs on $HEAD_REF: $PRIOR (cap 3)"
           if [ "$PRIOR" -ge 3 ]; then

@@ -38,9 +38,12 @@ and what must stay identical.
 
 ## Review loop termination & verdict
 
-The automated review loop ends when the 3-round cap is hit or the findings
-converge (no new actionable findings). At that point a single final verdict
-comment must be posted on the PR, one line per review finding:
+The automated review loop is capped at 3 rounds so it cannot spin without human
+input. The cap applies only to **automatic follow-up** rounds; a round that
+follows a human comment is human-requested and always runs. The loop ends when
+the cap is hit without human interjection, or the findings converge (no new
+actionable findings). At that point a single final verdict comment must be
+posted on the PR, one line per review finding:
 
 - ✅ resolved — fixed, or the decline is upheld (finding wrong / by design)
 - ⚠️ unresolved — disputed, or needs human eyes
