@@ -6,23 +6,8 @@ upload_module_normalization_ui <- function(id, height = "100%") {
   uiOutput(ns("normalization"), fill = TRUE)
 }
 
-#' Realign a counts matrix to the rows of a normalized X.
-#'
-#' Normalization may drop and/or reorder rows, so counts has to follow. Mirrors
-#' playbase::pgx.preprocess(), which is what the compute path actually runs -- keep
-#' the two in step.
-#'
-#' Do NOT use intersect() here: it returns UNIQUE names, and indexing a matrix by a
-#' duplicated name returns only the FIRST matching row, so duplicated features were
-#' silently collapsed (999 -> 969 on the shipped salmon-ENSOKI fixture).
-#'
-#' ponytail: the duplicate branch assumes no normalizer both reorders rows AND has
-#' duplicated names -- it keeps counts in its original order. Methylation BMIQ does
-#' reorder (to its probe manifest), so a methylation array with duplicated probe IDs
-#' would come out misaligned. pgx.createPGX compares rownames element-wise, so that
-#' case errors rather than corrupting silently. Same caveat as playbase.
-#'
-#' @param X normalized matrix, the reference for row identity and order
+#' Realign counts to X's rows without collapsing duplicated feature names.
+#' @param X normalized matrix (reference row identity/order)
 #' @param counts counts matrix to realign
 #' @return counts, subset to X's features
 #' @noRd
@@ -177,10 +162,7 @@ upload_module_normalization_server <- function(
             X <- playbase::normalizeMultiOmics(X)
           } else if (upload_datatype() == "methylomics") {
             nX <- try(playbase::normalizeMethylation(X, m, meth_type()), silent = TRUE)
-            ## Must check try-error, not just NULL: on failure try() returns the
-            ## error object, which this then assigned to X. req(dim(X)) downstream
-            ## silently blocks cleanX and the panel goes blank with no message.
-            ## playbase::pgx.preprocess has the inherits() guard; this did not.
+            ## try() returns the error object on failure, not NULL.
             if (!inherits(nX, "try-error") && !is.null(nX)) X <- nX
             rm(nX)
           } else {
@@ -199,8 +181,6 @@ upload_module_normalization_server <- function(
         shiny::req(dim(normalizedX()), dim(imputedX()$counts))
         X <- normalizedX()        
         counts <- imputedX()$counts
-        ## See realign_counts_to_X() at the top of this file: the previous
-        ## intersect() based realignment silently collapsed duplicated features.
         counts <- realign_counts_to_X(X, counts)
         is.mox <- playbase::is.multiomics(rownames(counts))
         if (input$remove_outliers) {
@@ -214,9 +194,7 @@ upload_module_normalization_server <- function(
             }
           }
           res <- playbase::detectOutlierSamples(X, plot = FALSE)
-          ## NA-safe, matching pgx.preprocess: a non-finite z-score must not read as
-          ## an outlier, and must not reach the if() below as NA (which errors with
-          ## "missing value where TRUE/FALSE needed").
+          ## is.na() first: a non-finite z-score must not read as an outlier.
           is.outlier <- !is.na(res$z.outlier) & (res$z.outlier > threshold)
           if (any(is.outlier) && !all(is.outlier)) {
             X <- X[, which(!is.outlier), drop = FALSE]
@@ -293,18 +271,8 @@ upload_module_normalization_server <- function(
         if (ncol(X0) > 100 || upload_datatype() == "methylomics") {
           methods <- methods[methods != "NPM"]
         }
-        ## Preserve the user's choice. updateSelectInput() with `choices` but no
-        ## `selected` makes Shiny select the FIRST choice -- "ComBat" -- so every
-        ## time this comparison re-ran (it is reactive on bec_param,
-        ## bec_full_features and the upstream matrices) it silently discarded the
-        ## selected method, and the dataset was computed with ComBat instead.
-        ## Falls back to the first method only when the current one is genuinely
-        ## unavailable, e.g. NPM is dropped just above.
-        ##
-        ## isolate() is essential: a plain read would make this reactive depend on
-        ## bec_method, so merely picking a method in the dropdown would re-run the
-        ## whole 5-method comparison (minutes, behind a blocking progress modal)
-        ## instead of just re-rendering the preview plot from the cached result.
+        ## updateSelectInput() without selected= resets to the first choice;
+        ## isolate() avoids retriggering this comparison on every bec_method pick.
         cur <- shiny::isolate(input$bec_method)
         keep <- if (!is.null(cur) && cur %in% methods) cur else methods[1]
         shiny::updateSelectInput(
@@ -655,10 +623,7 @@ upload_module_normalization_server <- function(
 
       ## sample outlier PCA plot
       plot.outlierPCA <- function(pos, z, z0, shownames) {
-        ## NA-safe, same reason as cleanX: a non-finite z-score would otherwise
-        ## make any(is.outlier) return NA and the if() below throw
-        ## "missing value where TRUE/FALSE needed".
-        is.outlier <- !is.na(z) & (z > z0)
+        is.outlier <- !is.na(z) & (z > z0) ## non-finite z must not read as outlier
         col1 <- "grey70"
         cex1 <- cut(nrow(pos),
           breaks = c(0, 40, 100, 250, 1000, 999999),
