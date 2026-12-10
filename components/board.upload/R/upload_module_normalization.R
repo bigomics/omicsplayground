@@ -680,7 +680,7 @@ upload_module_normalization_server <- function(
 
         methods <- c("uncorrected", sort(c("ComBat", "limma", "RUV", "SVA", "NPM")))
         methods <- intersect(methods, names(res$pos))
-        colorby_var <- intersect(input$colorby_var, colnames(samples))
+        palette <- qcbc_sample_palette(qcbc_sample_color(samples, input$colorby_var))
 
         ## arrow endpoints for a method: named 2-col matrix in loading- or
         ## correlation-units (scaled to the score cloud later). Both come
@@ -717,8 +717,8 @@ upload_module_normalization_server <- function(
           }
           scores <- P[, c(xpc, ypc), drop = FALSE]
 
-          smp <- samples[rownames(scores), , drop = FALSE]
-          color <- factor(smp[, colorby_var])
+          ## colours matched by sample name, see plot_all_methods()
+          color <- palette$color[rownames(scores)]
           cex1 <- cut(nrow(scores), c(0, 40, 100, 250, 1000, 999999), c(1, 0.85, 0.7, 0.55, 0.4))
           cex1 <- 2 * as.numeric(as.character(cex1))
           if (is.na(cex1)) cex1 <- 1
@@ -795,6 +795,9 @@ upload_module_normalization_server <- function(
         pos.list <- res$pos
         pos0 <- out.res$pos[["pca"]]
 
+        ## number of plotted samples (cleanX/r_samples may miss outliers),
+        ## counted before a missing PC column can drop a matrix from pos.list
+        xdim <- nrow(pos0)
         pos.list <- c(list("uncorrected" = pos0), pos.list)
 
         xpc <- as.integer(sub("PC", "", if (is.null(input$bec_xpc)) "PC1" else input$bec_xpc))
@@ -807,30 +810,16 @@ upload_module_normalization_server <- function(
           p[, c(xpc, ypc), drop = FALSE]
         })
 
-        colorby_var <- input$colorby_var
-        colorby_var <- intersect(colorby_var, colnames(samples))
-        col1 <- factor(samples[, colorby_var])
-
-        pheno <- res$pheno
-        xdim <- length(pheno)
         breaks <- c(0, 40, 100, 250, 1000, 999999)
         labs <- c(1, 0.85, 0.7, 0.55, 0.4)
+
+        col1 <- qcbc_sample_color(samples, input$colorby_var)
+        palette <- qcbc_sample_palette(col1)
+        is.num <- palette$is.num
+
         cex1 <- cut(xdim, breaks, labs)
         cex1 <- 2.5 * as.numeric(as.character(cex1))
         if (is.na(cex1)) cex1 <- 1
-
-        cols <- NULL
-        ncol <- length(col1)
-        col1a <- as.character(unname(col1))
-        c1 <- all(!is.na(as.numeric(col1a)))
-        c2 <- all(grepl("[0-9]", col1a))
-        is.num <- (c1 & c2)
-        if (is.num) {
-          col1 <- as.numeric(col1a[!is.na(col1a)])
-          pal <- colorRampPalette(c("gray", "black"))(ncol)
-          cols <- pal[cut(col1, breaks = ncol, include.lowest = TRUE)]
-        }
-        color <- if (all(!is.null(cols))) cols else col1
 
         if (is.num) {
           par(mfrow = c(2, 4), mar = c(3, 3, 2, 1), mgp = c(2, 0.4, 0), tcl = -0.1)
@@ -842,8 +831,12 @@ upload_module_normalization_server <- function(
         }
 
         for (m in methods) {
-          if (m %in% names(pos.list) && !is.null(pos.list[[m]])) {
-            plot(pos.list[[m]],
+          pos <- pos.list[[m]]
+          if (!is.null(pos)) {
+            ## colours matched by sample name: the corrected panels may plot
+            ## fewer samples than the uncorrected one (outliers removed)
+            color <- palette$color[rownames(pos)]
+            plot(pos,
               col = color, cex = cex1,
               pch = 20, las = 1,
               xlab = paste0("PC", xpc), ylab = paste0("PC", ypc)
@@ -858,7 +851,7 @@ upload_module_normalization_server <- function(
         if (is.num) {
           plot.new()
           fields::image.plot(
-            legend.only = TRUE, col = pal, zlim = range(col1),
+            legend.only = TRUE, col = palette$pal, zlim = range(palette$values),
             legend.width = 4, axis.args = list(cex.axis = 1.3, las = 1)
           )
         }
@@ -900,27 +893,16 @@ upload_module_normalization_server <- function(
 
         pheno <- playbase::contrasts2pheno(r_contrasts(), r_samples())
         pheno <- pheno[rownames(pos0)]
-        colorby_var <- input$colorby_var
-        colorby_var <- intersect(colorby_var, colnames(samples))
         samples <- samples[rownames(pos0), , drop = FALSE]
-        col1 <- factor(samples[, colorby_var])
+        col1 <- qcbc_sample_color(samples, input$colorby_var)
         breaks <- c(0, 40, 100, 250, 1000, 999999)
         labs <- c(1, 0.85, 0.7, 0.55, 0.4)
         cex1 <- cut(nrow(pos1), breaks, labs)
         cex1 <- 2.7 * as.numeric(as.character(cex1))
 
-        cols <- NULL
-        ncol <- length(col1)
-        col1a <- as.character(unname(col1))
-        c1 <- all(!is.na(as.numeric(col1a)))
-        c2 <- all(grepl("[0-9]", col1a))
-        is.num <- (c1 & c2)
-        if (is.num) {
-          col1 <- as.numeric(col1a[!is.na(col1a)])
-          pal <- colorRampPalette(c("gray", "black"))(ncol)
-          cols <- pal[cut(col1, breaks = ncol, include.lowest = TRUE)]
-        }
-        color <- if (all(!is.null(cols))) cols else col1
+        palette <- qcbc_sample_palette(col1)
+        is.num <- palette$is.num
+        color <- palette$color[rownames(pos0)]
 
         if (is.num) {
           layout(matrix(c(1, 2, 3), ncol = 3), widths = c(4, 4, 2))
@@ -951,7 +933,7 @@ upload_module_normalization_server <- function(
         }
 
         plot(pos1,
-          col = color, pch = 20, cex = cex1, las = 1,
+          col = color[rownames(pos1)], pch = 20, cex = cex1, las = 1,
           cex.axis = cex.axis, cex.lab = cex.lab,
           main = method, cex.main = cex.main,
           xlab = paste0("PC", xpc, " (", round(pos1.varexp[[method]][xpc], 2), "%)"),
@@ -962,7 +944,7 @@ upload_module_normalization_server <- function(
           plot.new()
           par(mar = c(3, 3, 3, 4.8))
           fields::image.plot(
-            legend.only = TRUE, col = pal, zlim = range(col1),
+            legend.only = TRUE, col = palette$pal, zlim = range(palette$values),
             legend.width = 4, axis.args = list(cex.axis = 1.3, las = 1)
           )
         }
@@ -1413,10 +1395,28 @@ upload_module_normalization_server <- function(
         return(ui)
       })
 
+      ## show an error plot when a plot function fails, instead of leaving
+      ## a partially drawn plot on the shared graphics device
+      func_normalization <- function() {
+        catch_plot_error(plot_normalization)
+      }
+      func_missingvalues <- function() {
+        catch_plot_error(plot_missingvalues)
+      }
+      func_outliers <- function() {
+        catch_plot_error(plot_outliers)
+      }
+      func_correction <- function() {
+        catch_plot_error(plot_correction)
+      }
+      func_methyl <- function() {
+        catch_plot_error(plot_methyl)
+      }
+
       PlotModuleServer(
         "plot1",
         plotlib = "base",
-        func = plot_normalization,
+        func = func_normalization,
         res = c(75, 120),
         pdf.width = 12,
         pdf.height = 6,
@@ -1426,7 +1426,7 @@ upload_module_normalization_server <- function(
       PlotModuleServer(
         "plot2",
         plotlib = "base",
-        func = plot_missingvalues,
+        func = func_missingvalues,
         res = c(75, 120),
         pdf.width = 12,
         pdf.height = 6,
@@ -1436,7 +1436,7 @@ upload_module_normalization_server <- function(
       PlotModuleServer(
         "plot3",
         plotlib = "base",
-        func = plot_outliers,
+        func = func_outliers,
         res = c(75, 120),
         pdf.width = 12,
         pdf.height = 6,
@@ -1446,7 +1446,7 @@ upload_module_normalization_server <- function(
       PlotModuleServer(
         "plot4",
         plotlib = "base",
-        func = plot_correction,
+        func = func_correction,
         res = c(75, 120),
         pdf.width = 12,
         pdf.height = 6,
@@ -1456,7 +1456,7 @@ upload_module_normalization_server <- function(
       PlotModuleServer(
         "plot5",
         plotlib = "base",
-        func = plot_methyl,
+        func = func_methyl,
         res = c(75, 120),
         pdf.width = 12,
         pdf.height = 6,
