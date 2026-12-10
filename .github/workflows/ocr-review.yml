@@ -99,6 +99,31 @@ jobs:
           route_severity_below: 'medium'
           route_categories: 'style,documentation'
           rule: .github/ocr-rules.json
+      - name: Clarify routed-finding wording
+        if: steps.cap.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+        run: |
+          # The action's own wording for a finding below the inline threshold reads
+          # like a GitHub API failure ("GitHub could not post this as an inline
+          # comment") when it is actually our route_severity_below/route_categories
+          # policy choosing not to post it inline. Reword only that exact phrase in
+          # the sticky summary; any other "could not post" reason is a real failure
+          # and is left untouched.
+          COMMENT_ID=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments?per_page=100" --paginate \
+            --jq '[.[] | select(.body | contains("<!-- ocr-summary -->"))] | last | .id // empty')
+          if [ -z "$COMMENT_ID" ]; then
+            exit 0
+          fi
+          gh api "repos/$REPO/issues/comments/$COMMENT_ID" --jq '.body' > /tmp/ocr-summary-body.txt
+          sed -E 's/⚠️ GitHub could not post this as an inline comment: Routed to summary \(([^)]*)\)/📋 Not posted inline \(below the inline-comment policy threshold\): \1/' \
+            /tmp/ocr-summary-body.txt > /tmp/ocr-summary-body.new.txt
+          if ! cmp -s /tmp/ocr-summary-body.txt /tmp/ocr-summary-body.new.txt; then
+            gh api "repos/$REPO/issues/comments/$COMMENT_ID" -X PATCH -F body=@/tmp/ocr-summary-body.new.txt --silent
+            echo "Clarified routed-finding wording in comment $COMMENT_ID."
+          fi
       - name: Sync bot-reviewed label
         if: steps.cap.outputs.skip != 'true'
         env:
