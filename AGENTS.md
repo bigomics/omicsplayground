@@ -36,28 +36,30 @@ first, because CI tests the merge result).
 Write the outcome in the PR description: what changed, the checks actually run,
 and what must stay identical.
 
-## Review loop termination & verdict
+## Review loop termination & recommendation
 
 The automated review loop is capped at 3 rounds so it cannot spin without human
 input. The cap applies only to **automatic follow-up** rounds; a round that
 follows a human comment is human-requested and always runs. The loop ends when
 the cap is hit without human interjection, or the findings converge (no new
-actionable findings). At that point a single final verdict comment must be
-posted on the PR, one line per review finding:
+actionable findings).
 
-- ✅ resolved — fixed, or the decline is upheld (finding wrong / by design)
-- ⚠️ unresolved — disputed, or needs human eyes
-- ❌ real bug — finding stands, not fixed
+At that point Yoda posts a single final **recommendation** comment on the PR —
+Yoda's closing judgment on the work, not an approval. It uses a 3-level scale:
 
-Format: icon + `file:line` + one-sentence reason. No new findings after it.
-The verdict is posted by a neutral reviewer, not the PR author, so the
-✅/❌ calls are not self-graded.
+- ✅ Recommend merge — no blocking findings; safe to merge.
+- ⚠️ Recommend with caveats — mergeable, but the open items below need attention.
+- ❌ Not ready — blocking findings remain; do not merge.
 
-The OCR workflow also syncs a `bot-reviewed` label as a visual signal, not a
-formal approval: applied when the latest review reports no blocking findings
-(high/critical findings the routing policy keeps inline — medium/low and
-style/docs route to the summary and never block), removed when any are. The
-verdict comment stays the authoritative record.
+For ⚠️ and ❌, list the open items under the scale line: icon + `file:line` +
+one-sentence reason. No new findings after it.
+
+The recommendation is not a formal approval. Final approval and merge stay
+human-gated: a person reads the recommendation and decides.
+
+Yoda also manages the `bot-reviewed` label via `gh` as a visual signal, not an
+approval: applied when the recommendation is ✅, removed otherwise. The
+recommendation comment stays the authoritative record.
 
 ## Conventions
 
