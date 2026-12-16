@@ -145,6 +145,22 @@ RUN --mount=type=secret,id=GITHUB_PAT \
           if (!requireNamespace('playbase.preprocess', quietly=TRUE)) quit(status=1)" && \
     rm -f /root/.Rhistory
 
+# omicspgx (private), a hard Import of playbase.annotation -- the later
+# "private bigomics packages" step below installs it too, but only after
+# the require('playbase') check, too late for playbase.annotation to load
+RUN --mount=type=secret,id=GITHUB_PAT \
+    GITHUB_PAT=$(cat /run/secrets/GITHUB_PAT) \
+    R -e "remotes::install_github('bigomics/omicspgx', upgrade='never', dependencies=FALSE); \
+          if (!requireNamespace('omicspgx', quietly=TRUE)) quit(status=1)" && \
+    rm -f /root/.Rhistory
+
+# playbase.annotation (private), needed before playbase
+RUN --mount=type=secret,id=GITHUB_PAT \
+    GITHUB_PAT=$(cat /run/secrets/GITHUB_PAT) \
+    R -e "remotes::install_github('bigomics/playbase.annotation', upgrade='never', dependencies=FALSE); \
+          if (!requireNamespace('playbase.annotation', quietly=TRUE)) quit(status=1)" && \
+    rm -f /root/.Rhistory
+
 # playbase.ingest (public), needed before playbase; its Imports are already installed
 RUN R -e "remotes::install_github('bigomics/playbase.ingest', upgrade='never', dependencies=FALSE); \
           if (!requireNamespace('playbase.ingest', quietly=TRUE)) quit(status=1)"
