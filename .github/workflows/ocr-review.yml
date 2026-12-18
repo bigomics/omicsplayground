@@ -31,7 +31,7 @@ jobs:
           pr_number: ${{ inputs.pr_number || '' }}
           base_ref: ${{ inputs.base_ref || '' }}
           head_sha: ${{ inputs.head_sha || '' }}
-          llm_url: http://akihabara:11435/v1
+          llm_url: http://osaka:11435/v1
           llm_auth_token: '1234'
           llm_model: qwen4
           llm_use_anthropic: 'false'
