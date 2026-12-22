@@ -26,7 +26,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.user.login == 'BigomicsYoda' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, ginza]
     steps:
-      - uses: alibaba/open-code-review@v1.14.9
+      - uses: alibaba/open-code-review@v1.15.0
         with:
           pr_number: ${{ inputs.pr_number || '' }}
           base_ref: ${{ inputs.base_ref || '' }}
