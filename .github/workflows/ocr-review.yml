@@ -26,13 +26,19 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, ginza]
     steps:
+      - name: Load OpenRouter key
+        id: load-key
+        run: |
+          TOKEN="$(cat /home/kwee/.secrets/openrouter-api-key)"
+          echo "::add-mask::$TOKEN"
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
       - uses: alibaba/open-code-review@v1.15.0
         with:
           pr_number: ${{ inputs.pr_number || '' }}
           base_ref: ${{ inputs.base_ref || '' }}
           head_sha: ${{ inputs.head_sha || '' }}
           llm_url: https://openrouter.ai/api/v1
-          llm_auth_token: ${{ secrets.OPENROUTER_API_KEY }}
+          llm_auth_token: ${{ steps.load-key.outputs.token }}
           llm_model: anthropic/claude-sonnet-5.5
           llm_use_anthropic: 'false'
           llm_extra_body: '{}'
