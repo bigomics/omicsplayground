@@ -31,9 +31,9 @@ jobs:
           pr_number: ${{ inputs.pr_number || '' }}
           base_ref: ${{ inputs.base_ref || '' }}
           head_sha: ${{ inputs.head_sha || '' }}
-          llm_url: http://osaka:11435/v1
-          llm_auth_token: '1234'
-          llm_model: qwen4
+          llm_url: https://openrouter.ai/api/v1
+          llm_auth_token: ${{ secrets.OPENROUTER_API_KEY }}
+          llm_model: anthropic/claude-sonnet-5.5
           llm_use_anthropic: 'false'
           llm_extra_body: '{}'
           sticky_summary: 'true'
