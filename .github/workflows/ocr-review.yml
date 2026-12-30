@@ -79,17 +79,24 @@ jobs:
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
+      - name: Load OpenRouter key
+        id: load-key
+        if: steps.cap.outputs.skip != 'true'
+        run: |
+          TOKEN="$(cat /home/kwee/.secrets/openrouter-api-key)"
+          echo "::add-mask::$TOKEN"
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
       - name: OCR review
         id: ocr
         if: steps.cap.outputs.skip != 'true'
-        uses: alibaba/open-code-review@v1.14.9
+        uses: alibaba/open-code-review@v1.15.0
         with:
           pr_number: ${{ inputs.pr_number || '' }}
           base_ref: ${{ inputs.base_ref || '' }}
           head_sha: ${{ inputs.head_sha || '' }}
-          llm_url: http://akihabara:11435/v1
-          llm_auth_token: '1234'
-          llm_model: qwen4
+          llm_url: https://openrouter.ai/api/v1
+          llm_auth_token: ${{ steps.load-key.outputs.token }}
+          llm_model: anthropic/claude-sonnet-5.5
           llm_use_anthropic: 'false'
           llm_extra_body: '{}'
           sticky_summary: 'true'
