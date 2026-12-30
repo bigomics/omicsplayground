@@ -20,19 +20,76 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  actions: read
 
 jobs:
   ocr-review:
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, ginza]
     steps:
+      - name: Enforce 3-round cap
+        id: cap
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "Non-PR event (manual/human): cap not applied."
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          WF_ID=$(gh api "repos/$REPO/actions/workflows" --jq '.workflows[] | select(.path == ".github/workflows/ocr-review.yml") | .id' 2>/dev/null || true)
+          if [ -z "$WF_ID" ]; then
+            echo "Could not resolve OCR workflow id; cap not applied."
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          RUNS=$(gh api "repos/$REPO/actions/workflows/$WF_ID/runs?event=pull_request&branch=$HEAD_REF&per_page=100" 2>/dev/null || true)
+          if [ -z "$RUNS" ]; then
+            echo "Could not fetch prior runs; cap not applied."
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          PRIOR=$(echo "$RUNS" | jq --argjson run "$RUN_ID" '[.workflow_runs[] | select(.id != $run)] | length')
+          LAST_RUN_AT=$(echo "$RUNS" | jq --argjson run "$RUN_ID" '[.workflow_runs[] | select(.id != $run)] | sort_by(.created_at) | reverse | .[0].created_at // ""')
+          if [ -z "$PRIOR" ]; then
+            echo "Could not count prior runs; cap not applied."
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The cap limits automatic follow-up rounds only. A round that follows a
+          # human comment is human-requested and must run. Agents are BigomicsYoda
+          # (author) and github-actions[bot] (OCR); any other commenter is human.
+          if [ "$PRIOR" -gt 0 ] && [ -n "$LAST_RUN_AT" ]; then
+            HUMAN=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments?per_page=100" 2>/dev/null | jq --arg ref "$LAST_RUN_AT" '[.[] | select(.user.login != "BigomicsYoda" and .user.login != "github-actions[bot]") | select(.created_at > $ref)] | length' 2>/dev/null || echo 0)
+            if [ "${HUMAN:-0}" != "0" ]; then
+              echo "Human comment since last review ($LAST_RUN_AT): human-requested round; cap not applied."
+              echo "skip=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "Prior OCR review runs on $HEAD_REF: $PRIOR (cap 3)"
+          if [ "$PRIOR" -ge 3 ]; then
+            echo "Round cap reached (3). Skipping this review."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Load OpenRouter key
         id: load-key
+        if: steps.cap.outputs.skip != 'true'
         run: |
           TOKEN="$(cat /home/kwee/.secrets/openrouter-api-key)"
           echo "::add-mask::$TOKEN"
           echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
-      - uses: alibaba/open-code-review@v1.15.0
+      - name: OCR review
+        id: ocr
+        if: steps.cap.outputs.skip != 'true'
+        uses: alibaba/open-code-review@v1.15.0
         with:
           pr_number: ${{ inputs.pr_number || '' }}
           base_ref: ${{ inputs.base_ref || '' }}
@@ -49,3 +106,53 @@ jobs:
           route_severity_below: 'medium'
           route_categories: 'style,documentation'
           rule: .github/ocr-rules.json
+      - name: Clarify routed-finding wording
+        if: steps.cap.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+        run: |
+          # The action's own wording for a finding below the inline threshold reads
+          # like a GitHub API failure ("GitHub could not post this as an inline
+          # comment") when it is actually our route_severity_below/route_categories
+          # policy choosing not to post it inline. Reword only that exact phrase in
+          # the sticky summary; any other "could not post" reason is a real failure
+          # and is left untouched.
+          COMMENT_ID=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments?per_page=100" --paginate \
+            --jq '[.[] | select(.body | contains("<!-- ocr-summary -->"))] | last | .id // empty')
+          if [ -z "$COMMENT_ID" ]; then
+            exit 0
+          fi
+          gh api "repos/$REPO/issues/comments/$COMMENT_ID" --jq '.body' > /tmp/ocr-summary-body.txt
+          sed -E 's/⚠️ GitHub could not post this as an inline comment: Routed to summary \(([^)]*)\)/📋 Not posted inline \(below the inline-comment policy threshold\): \1/' \
+            /tmp/ocr-summary-body.txt > /tmp/ocr-summary-body.new.txt
+          if ! cmp -s /tmp/ocr-summary-body.txt /tmp/ocr-summary-body.new.txt; then
+            gh api "repos/$REPO/issues/comments/$COMMENT_ID" -X PATCH -F body=@/tmp/ocr-summary-body.new.txt --silent
+            echo "Clarified routed-finding wording in comment $COMMENT_ID."
+          fi
+      - name: Sync bot-reviewed label
+        if: steps.cap.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          INLINE: ${{ steps.ocr.outputs.comments_inline }}
+          SKIPPED: ${{ steps.ocr.outputs.comments_skipped }}
+          FAILED: ${{ steps.ocr.outputs.comments_failed }}
+        run: |
+          # blocking = high/critical findings the routing policy keeps inline:
+          # posted now + suppressed by incremental (already on the PR from an
+          # earlier round) + failed to post. medium/low and style/docs findings
+          # route to the summary; by policy they never block.
+          BLOCKING=$(( ${INLINE:-0} + ${SKIPPED:-0} + ${FAILED:-0} ))
+          HAS=$(gh api "repos/$REPO/issues/$PR_NUMBER/labels" --jq '[.[] | select(.name == "bot-reviewed")] | length')
+          if [ "$BLOCKING" -eq 0 ]; then
+            if [ "$HAS" -eq 0 ]; then
+              gh api "repos/$REPO/issues/$PR_NUMBER/labels" -X POST -f 'labels[]=bot-reviewed' --silent
+              echo "No blocking findings this run: added bot-reviewed."
+            fi
+          elif [ "$HAS" -gt 0 ]; then
+            gh api "repos/$REPO/issues/$PR_NUMBER/labels/bot-reviewed" -X DELETE --silent
+            echo "Blocking findings this run ($BLOCKING): removed bot-reviewed."
+          fi
